@@ -14,7 +14,8 @@ import { ModelIcon } from "@workbench/components/model-icon";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { defaultCallScriptId, detectChannelModel } from "@workbench/lib/model-utils";
 import { channels } from "@workbench/services/channels/runtime";
-import { channelWrites, createModelGroup, useConfigStore } from "@workbench/stores/use-config-store";
+import { network } from "@workbench/services/network/runtime";
+import { channelWrites, useConfigStore } from "@workbench/stores/use-config-store";
 import { listCallScripts, useCallScriptStore } from "@workbench/stores/use-call-script-store";
 import { modelCapabilities } from "@infinite-canvas/shared/models";
 import { ModelCallSelectModal } from "./model-call-select-modal";
@@ -24,7 +25,7 @@ import { ChannelSegments } from "./channel-segments";
 import { SettingsPasswordInput } from "./settings-network-controls";
 import styles from "./app-config-modal.module.css";
 
-export function ChannelEditorPanel({ channel, groupId, onChange }: { channel: ModelChannel; groupId?: string; onChange: (channel: ModelChannel) => void }) {
+export function ChannelEditorPanel({ channel, groupId, onChange }: { channel: ModelChannel; groupId?: string; onChange: (update: (current: ModelChannel) => ModelChannel) => void }) {
     usePluginStore((state) => state.revision);
     const savedScripts = useCallScriptStore((state) => state.scripts);
     const removedBuiltinIds = useCallScriptStore((state) => state.removedBuiltinIds);
@@ -34,22 +35,23 @@ export function ChannelEditorPanel({ channel, groupId, onChange }: { channel: Mo
     const searchInput = useRef<HTMLInputElement>(null);
     const [selected, setSelected] = useState(() => new Set<string>());
     const [manual, setManual] = useState("");
-    const [listFormat, setListFormat] = useState<ModelListFormat>("openai");
     const [loading, setLoading] = useState(false);
+    const [fetchError, setFetchError] = useState("");
     const [fetched, setFetched] = useState<FetchedModelList | null>(null);
     const request = useRef<AbortController | null>(null);
     const [callTarget, setCallTarget] = useState<{ model: ChannelModel; trigger: HTMLButtonElement } | null>(null);
     const group = channel.groups.find((item) => item.id === groupId);
     const keyInputId = useId();
-    const [keyDraft, setKeyDraft] = useState<string>();
+    const listFormat = group?.listFormat ?? "openai";
     const visibleModels = group?.models.filter((model) => model.name.toLowerCase().includes(search.toLowerCase()));
     const selectedCount = visibleModels?.filter((model) => selected.has(model.name)).length;
 
     useEffect(() => {
         setFetched(null);
         setLoading(false);
+        setFetchError("");
         return () => request.current?.abort();
-    }, [channel.baseUrl]);
+    }, [channel.baseUrl, group?.apiKey, group?.hasApiKey, listFormat]);
 
     const fetchButton = useRef<HTMLButtonElement>(null);
     const autoFetch = useConfigStore((state) => state.autoFetchGroupId === groupId);
@@ -59,15 +61,13 @@ export function ChannelEditorPanel({ channel, groupId, onChange }: { channel: Mo
         void fetchModels(fetchButton.current);
     }, [autoFetch]);
 
-    const patchGroup = (value: Partial<ModelGroup>) => {
-        if (value.apiKey !== undefined) {
-            request.current?.abort();
-            setFetched(null);
-            setLoading(false);
-        }
-        onChange({ ...channel, groups: group ? channel.groups.map((item) => item.id === groupId ? { ...item, ...value } : item) : [createModelGroup({ name: "默认分组", ...value })] });
-    };
-    const updateModel = (model: ChannelModel) => patchGroup({ models: group!.models.map((current) => current.name === model.name ? model : current) });
+    const changeGroup = (update: (group: ModelGroup) => ModelGroup) => onChange((current) => ({
+        ...current, groups: current.groups.map((item) => item.id === groupId ? update(item) : item),
+    }));
+    const patchGroup = (patch: Partial<ModelGroup>) => changeGroup((current) => ({ ...current, ...patch }));
+    const updateModel = (model: ChannelModel) => changeGroup((current) => ({
+        ...current, models: current.models.map((item) => item.name === model.name ? model : item),
+    }));
     const selectModels = (names: string[], checked: boolean) => {
         setSelected((current) => {
             const next = new Set(current);
@@ -76,12 +76,14 @@ export function ChannelEditorPanel({ channel, groupId, onChange }: { channel: Mo
         });
     };
     const removeModels = (names: Set<string>) => {
-        patchGroup({ models: group!.models.filter((model) => !names.has(model.name)) });
+        changeGroup((current) => ({ ...current, models: current.models.filter((model) => !names.has(model.name)) }));
         setSelected((current) => new Set([...current].filter((name) => !names.has(name))));
     };
     const addModels = (names: string[]) => {
-        const current = useConfigStore.getState().config.channels.find((item) => item.id === channel.id)!;
-        onChange({ ...current, groups: current.groups.map((item) => item.id === groupId ? { ...item, models: [...item.models, ...names.filter((name) => !item.models.some((model) => model.name === name)).map(detectChannelModel)] } : item) });
+        changeGroup((current) => ({
+            ...current,
+            models: [...current.models, ...names.filter((name) => !current.models.some((model) => model.name === name)).map(detectChannelModel)],
+        }));
         setSearch("");
     };
     const addManual = () => {
@@ -91,17 +93,31 @@ export function ChannelEditorPanel({ channel, groupId, onChange }: { channel: Mo
         setManual("");
     };
     const fetchModels = async (trigger: HTMLButtonElement) => {
-        if (!channel.baseUrl || (!group?.apiKey && !group?.hasApiKey)) {
-            toast.error("请先填写渠道服务地址和此分组的 API Key", workbenchMessageOptions.error);
+        const baseUrl = channel.baseUrl.trim();
+        if (!baseUrl || !group || (!group.apiKey.trim() && !group.hasApiKey)) {
+            setFetchError("请填写服务地址和当前分组的 API Key。已知模型 ID 时，也可以手动添加。");
             return;
         }
+        if (!URL.canParse(baseUrl) || !["http:", "https:"].includes(new URL(baseUrl).protocol)) {
+            setFetchError("服务地址需要以 http:// 或 https:// 开头。");
+            return;
+        }
+        if (network.kind === "server") {
+            const saved = useConfigStore.getState().config.channels.find((item) => item.id === channel.id);
+            const savedGroup = saved?.groups.find((item) => item.id === groupId);
+            if (saved?.baseUrl !== baseUrl || !savedGroup || savedGroup.apiKey !== group.apiKey || savedGroup.hasApiKey !== group.hasApiKey) {
+                setFetchError("本地服务使用已保存的连接。保存渠道后重新打开，即可拉取模型。");
+                return;
+            }
+        }
+        setFetchError("");
         request.current?.abort();
         const controller = new AbortController();
         request.current = controller;
         setLoading(true);
         try {
             await channelWrites.flush();
-            const models = [...new Set(await channels.listModels(channel, group!, listFormat, controller.signal))];
+            const models = [...new Set(await channels.listModels({ ...channel, baseUrl }, { ...group, apiKey: group.apiKey.trim() }, listFormat, controller.signal))];
             if (controller.signal.aborted) return;
             if (!models.length) {
                 toast.info("未获取到可用模型", workbenchMessageOptions.info);
@@ -112,7 +128,7 @@ export function ChannelEditorPanel({ channel, groupId, onChange }: { channel: Mo
                 toast.success(`已拉取 ${models.length} 个模型`, workbenchMessageOptions.success);
             }
         } catch (error) {
-            if (!controller.signal.aborted) toast.error(error instanceof ModelExecutionError ? modelErrorMessages[error.code] : error instanceof StorageError ? error.message : modelErrorMessages.MODEL_LIST_FAILED, workbenchMessageOptions.error);
+            if (!controller.signal.aborted) setFetchError(error instanceof ModelExecutionError ? modelErrorMessages[error.code] : error instanceof StorageError ? error.message : modelErrorMessages.MODEL_LIST_FAILED);
         } finally {
             if (!controller.signal.aborted) setLoading(false);
         }
@@ -122,18 +138,17 @@ export function ChannelEditorPanel({ channel, groupId, onChange }: { channel: Mo
         <div className="flex h-6 items-center">
             <label htmlFor={keyInputId} className="text-xs font-medium">API Key</label>
         </div>
-        <SettingsPasswordInput id={keyInputId} label="密钥" value={keyDraft ?? group?.apiKey ?? ""} onChange={(event) => setKeyDraft(event.target.value)} onBlur={() => {
-            if (keyDraft !== undefined && keyDraft !== (group?.apiKey ?? "")) patchGroup({ apiKey: keyDraft, hasApiKey: Boolean(keyDraft) });
-            setKeyDraft(undefined);
-        }} placeholder={group?.hasApiKey ? "已保存，输入新密钥可替换" : "填写此分组的密钥"} />
+        <SettingsPasswordInput id={keyInputId} label="密钥" value={group?.apiKey ?? ""}
+            onChange={(event) => patchGroup({ apiKey: event.target.value, hasApiKey: Boolean(event.target.value.trim()) })}
+            placeholder={group?.hasApiKey ? "已保存，输入新密钥可替换" : "填写此分组的密钥"} />
     </div>;
     const formatControl = <div className="flex shrink-0 items-center gap-2">
         <span className="whitespace-nowrap text-(--channel-secondary)">列表格式</span>
-        <Select value={listFormat} onValueChange={(value) => setListFormat(value as ModelListFormat)} disabled={loading}>
+        <Select value={listFormat} onValueChange={(value) => patchGroup({ listFormat: value as ModelListFormat })} disabled={loading}>
             <SelectTrigger aria-label="列表格式" className={`${styles.channelSelect} w-40 flex-none!`}><SelectValue /></SelectTrigger>
             <SelectContent>
-                <SelectItem value="openai">/v1/models</SelectItem>
-                <SelectItem value="gemini">/v1beta/models</SelectItem>
+                <SelectItem value="openai">OpenAI · /v1/models</SelectItem>
+                <SelectItem value="gemini">Gemini · /v1beta/models</SelectItem>
             </SelectContent>
         </Select>
     </div>;
@@ -154,7 +169,11 @@ export function ChannelEditorPanel({ channel, groupId, onChange }: { channel: Mo
                                 </label>
                                 {keyField}
                             </div>
-                            {group.models.length ? <div className="mt-2 flex shrink-0 flex-wrap items-center gap-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-(--channel-line) pt-4">
+                                <h3 className="m-0 text-sm font-semibold">渠道模型</h3>
+                                {formatControl}
+                            </div>
+                            {group.models.length ? <div className="flex shrink-0 flex-wrap items-center gap-3">
                                 <span className="shrink-0 text-sm font-semibold">分组模型 <span className="ml-1 text-xs font-normal text-(--channel-secondary)">{group.models.length}</span></span>
                                 <label className="flex shrink-0 items-center gap-2 pr-2 has-disabled:text-muted-foreground">
                                     <input type="checkbox" className="workbench-checkbox size-4" checked={Boolean(visibleModels?.length && selectedCount === visibleModels.length)}
@@ -177,9 +196,9 @@ export function ChannelEditorPanel({ channel, groupId, onChange }: { channel: Mo
                                 <SettingsInput className="settings-network-field min-w-0 flex-1" aria-label="输入模型名称" value={manual} onChange={(event) => setManual(event.target.value)}
                                     onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) addManual(); }} placeholder="输入模型名称" />
                                 <SettingsButton type="button" className="shrink-0" variant="ghost" disabled={!manual.trim()} onClick={addManual}><Plus aria-hidden className="size-4" />添加模型</SettingsButton>
-                                {formatControl}
                                 {fetchControl}
                             </div>
+                            {fetchError && <p role="alert" className="m-0 rounded-md border border-destructive/30 px-3 py-2 text-xs text-destructive">{fetchError}</p>}
                             {group.models.length ? <div className="thin-scrollbar grid min-h-0 min-w-0 flex-1 content-start gap-2 overflow-auto overscroll-contain">
                                 {visibleModels?.length ? visibleModels.map((model) => {
                                     const script = scripts.find((item) => item.id === (model.scriptId ?? defaultCallScriptId(model.name, model.capability)) && item.capability === model.capability);
