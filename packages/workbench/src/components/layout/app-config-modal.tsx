@@ -4,9 +4,6 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { PluginScope } from "@infinite-canvas/plugin-sdk/scope";
-import { layouts, themes } from "@infinite-canvas/plugin-sdk/builtin";
-import { applicationBinding, pluginRegistry } from "@workbench/lib/plugins/registry";
-import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { network } from "@workbench/services/network/runtime";
 import { exportAppConfig, importAppConfig } from "@workbench/services/config-file";
@@ -26,13 +23,13 @@ import styles from "./app-config-modal.module.css";
 
 type SettingsTab = { id: string; title: string; icon: ReactNode; page?: boolean; hidden?: boolean; Content: (props: { signal: AbortSignal }) => ReactNode };
 const allTabs: SettingsTab[] = [
-    { id: "builtin:channels", title: "渠道", icon: <SlidersHorizontal className="size-[18px]" />, page: true, Content: ConfigChannels },
+    { id: "builtin:channels", title: "模型渠道", icon: <SlidersHorizontal className="size-[18px]" />, page: true, Content: ConfigChannels },
+    { id: "builtin:preferences", title: "默认模型与偏好", icon: <Settings2 className="size-[18px]" />, Content: ConfigPreferences },
+    { id: "builtin:appearance", title: "外观", icon: <Palette className="size-[18px]" />, Content: ConfigAppearance },
     { id: "builtin:external-agent", title: "Agent配置", icon: <Bot className="size-[18px]" />, Content: ConfigExternalAgent },
     { id: "builtin:plugins", title: "插件", icon: <Puzzle className="size-[18px]" />, page: true, Content: ConfigPlugins },
-    { id: "builtin:appearance", title: "外观", icon: <Palette className="size-[18px]" />, Content: ConfigAppearance },
     { id: "builtin:local-proxy", title: "本地代理", icon: <Network className="size-[18px]" />, hidden: network.kind !== "browser", Content: ConfigLocalProxy },
     { id: "builtin:object-storage", title: "对象存储", icon: <Server className="size-[18px]" />, Content: ConfigObjectStorage },
-    { id: "builtin:preferences", title: "偏好设置", icon: <Settings2 className="size-[18px]" />, Content: ConfigPreferences },
     { id: "builtin:prompt-sources", title: "提示词来源", icon: <MessageSquareText className="size-[18px]" />, Content: ConfigPromptSources },
     { id: "builtin:local-storage", title: "本地存储", icon: <HardDrive className="size-[18px]" />, Content: ConfigLocalStorage },
 ].filter((tab) => !tab.hidden);
@@ -44,10 +41,7 @@ function AppConfigPanel() {
     const selection = useConfigStore((state) => state.configSelection);
     const config = useConfigStore((state) => state.config);
     const configModel = useConfigStore((state) => state.configModel);
-    usePluginStore((state) => state.revision);
-    const appearanceEmpty = !pluginRegistry.query(themes, applicationBinding).length && !pluginRegistry.query(layouts, applicationBinding).length;
-    const appTabs = allTabs.filter((tab) => tab.id !== "builtin:appearance" || !appearanceEmpty);
-    const current = appTabs.find((tab) => tab.id === selection.tab) ?? appTabs[0];
+    const current = allTabs.find((tab) => tab.id === selection.tab) ?? allTabs[0];
     const activeId = current.id;
     useLayoutEffect(() => {
         if (!open) return;
@@ -95,39 +89,42 @@ function AppConfigPanel() {
     const ready = view?.tabId === activeId && !view.scope.signal.aborted ? view : undefined;
     const content = ready ? <current.Content signal={ready.scope.signal} /> : null;
 
-    return <Tabs.Root orientation="vertical" className="flex h-[min(740px,calc(100dvh_-_128px))] min-h-0" value={activeId} onValueChange={(tab) => useConfigStore.setState({ configSelection: { tab } })}>
-        <div className="flex w-16 min-h-0 shrink-0 flex-col border-r border-(--channel-line) px-2 py-4 sm:w-42 sm:px-3 sm:py-5 lg:w-44">
-            <Tabs.List aria-label="设置页签" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-                {appTabs.map((tab) => <Tabs.Trigger key={tab.id} value={tab.id} title={tab.title} className={styles.settingsTab}>
-                    {tab.icon}<span className="sr-only sm:not-sr-only">{tab.title}</span>
-                </Tabs.Trigger>)}
-            </Tabs.List>
-            <div className="mt-4 shrink-0 border-t border-(--channel-line) pt-3">
-                <div className="grid grid-cols-2 sm:gap-1">
-                    <Button type="button" variant="ghost" className="h-9 min-w-0 px-1 sm:px-2" title="导入配置" aria-label="导入配置" onClick={() => configInputRef.current?.click()}><Upload aria-hidden className="size-4" /><span className="hidden sm:inline">导入</span></Button>
-                    <Button type="button" variant="ghost" className="h-9 min-w-0 px-1 sm:px-2" title="导出配置" aria-label="导出配置" onClick={() => {
-                        void exportAppConfig().catch(() => { if (view && !view.scope.signal.aborted) toast.error("配置导出失败，请重试", workbenchMessageOptions.error); });
-                    }}><Download aria-hidden className="size-4" /><span className="hidden sm:inline">导出</span></Button>
-                </div>
-                <p className="m-0 hidden pt-2 text-center text-xs leading-5 whitespace-nowrap text-(--channel-tertiary) sm:block">含密钥，请妥善保管</p>
+    return <div className="flex h-[min(740px,calc(100dvh_-_105px))] min-h-0 flex-col">
+        <Tabs.Root orientation="vertical" className="flex min-h-0 flex-1" value={activeId} onValueChange={(tab) => useConfigStore.setState({ configSelection: { tab } })}>
+            <div className="flex w-16 min-h-0 shrink-0 flex-col border-r border-(--channel-line) bg-muted/30 px-2 py-4 sm:w-44 sm:px-3 lg:w-48">
+                <Tabs.List aria-label="设置页签" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+                    {allTabs.map((tab) => <Tabs.Trigger key={tab.id} value={tab.id} title={tab.title} className={styles.settingsTab}>
+                        {tab.icon}<span className="sr-only sm:not-sr-only">{tab.title}</span>
+                    </Tabs.Trigger>)}
+                </Tabs.List>
             </div>
-        </div>
-        <Tabs.Content key={activeId} value={activeId} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {current.page ? <>
-                {configNotice ? <div className="shrink-0 px-4 pt-4">{configNotice}</div> : null}
-                {content}
-            </> : <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:px-8">
-                <h2 className="m-0 mb-6 text-base font-semibold">{current.title}</h2>
-                {configNotice}
-                {content}
-            </div>}
-        </Tabs.Content>
+            <Tabs.Content key={activeId} value={activeId} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                {current.page ? <>
+                    {configNotice ? <div className="shrink-0 px-4 pt-4">{configNotice}</div> : null}
+                    {content}
+                </> : <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:px-8">
+                    <h2 className="m-0 mb-5 border-b border-(--channel-line) pb-3 text-lg font-semibold">{current.title}</h2>
+                    {configNotice}
+                    {content}
+                </div>}
+            </Tabs.Content>
+        </Tabs.Root>
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-(--channel-line) px-3 py-2 sm:px-5">
+            <div className="flex items-center gap-1">
+                <Button type="button" variant="ghost" size="sm" onClick={() => configInputRef.current?.click()}><Upload aria-hidden className="size-4" />导入配置</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => {
+                    void exportAppConfig().catch(() => { if (view && !view.scope.signal.aborted) toast.error("配置导出失败，请重试", workbenchMessageOptions.error); });
+                }}><Download aria-hidden className="size-4" />导出配置</Button>
+                <span className="hidden px-2 text-xs text-(--channel-secondary) md:inline">配置文件可能包含密钥</span>
+            </div>
+            <Dialog.Close asChild><Button type="button" size="sm">完成</Button></Dialog.Close>
+        </footer>
         <input ref={configInputRef} type="file" accept="application/json,.json" className="hidden" onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
             if (file) void loadConfigFile(file);
         }} />
-    </Tabs.Root>;
+    </div>;
 }
 
 export function AppConfigModal({ noticeOpen }: { noticeOpen: boolean }) {
@@ -146,7 +143,7 @@ export function AppConfigModal({ noticeOpen }: { noticeOpen: boolean }) {
     }}>
         <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-[1000] flex items-center justify-center overflow-y-auto bg-black/45 px-2">
-                <Dialog.Content ref={dialog} aria-describedby={undefined} className={`${styles.settings} ${styles.channels} workbench-dialog relative w-full max-w-[1320px] rounded-2xl bg-(--workbench-elevated-panel) text-(--workbench-elevated-text) outline-none`}
+                <Dialog.Content ref={dialog} aria-describedby={undefined} className={`${styles.settings} ${styles.channels} workbench-dialog relative w-full max-w-[1200px] rounded-2xl bg-(--workbench-elevated-panel) text-(--workbench-elevated-text) outline-none`}
                     onOpenAutoFocus={() => { if (document.activeElement instanceof HTMLElement && !dialog.current?.contains(document.activeElement)) returnFocus.current = document.activeElement; }}
                     onCloseAutoFocus={(event) => {
                         event.preventDefault();
@@ -163,7 +160,7 @@ export function AppConfigModal({ noticeOpen }: { noticeOpen: boolean }) {
                     }}
                     onPointerDownOutside={(event) => { if (noticeOpen) event.preventDefault(); }}>
                     <header className="flex items-center justify-between border-b border-(--channel-line) py-[18px] pr-3 pl-6">
-                        <Dialog.Title className="m-0 text-base leading-6 font-semibold">设置</Dialog.Title>
+                        <Dialog.Title className="m-0 text-base leading-6 font-semibold">画布设置</Dialog.Title>
                         <Dialog.Close aria-label="关闭" className="absolute top-3.5 right-3.5 grid size-8 cursor-pointer place-items-center rounded text-(--channel-tertiary) hover:bg-muted hover:text-foreground"><X aria-hidden className="size-4" /></Dialog.Close>
                     </header>
                     {isConfigOpen && <AppConfigPanel />}

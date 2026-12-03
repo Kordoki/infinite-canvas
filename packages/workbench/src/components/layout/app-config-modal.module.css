@@ -14,6 +14,7 @@
     cursor: pointer;
 }
 .settingsTab:hover, .settingsTab[data-state="active"] { background: var(--settings-hover); }
+.settingsTab[data-state="active"] { box-shadow: inset 2px 0 var(--primary); font-weight: 600; }
 .settingsTab:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .settingsWarning {
     background: light-dark(#fffbe6, #2b2111);

@@ -1,5 +1,30 @@
 import type { PluginAppearance } from "@infinite-canvas/plugin-sdk";
 
+export const builtinAppearances: readonly PluginAppearance[] = [
+    {
+        id: "builtin:theme-light", name: "浅色", description: "暖白画布与中性色控件", mode: "light", useDefaultColors: true,
+        background: "#f4f2ed", panel: "#fbfaf7", surface: "#e7e5df", text: "#292524", muted: "#57534e",
+        border: "#d6d3ca", accent: "#292524", accentText: "#ffffff",
+    },
+    {
+        id: "builtin:theme-dark", name: "深色", description: "深灰画布与中性色控件", mode: "dark", useDefaultColors: true,
+        background: "#181715", panel: "#1f1d1a", surface: "#292524", text: "#f5f5f4", muted: "#d6d3d1",
+        border: "#44403c", accent: "#f5f5f4", accentText: "#181715",
+    },
+    {
+        id: "builtin:theme-blue", name: "海盐蓝", description: "浅蓝画布与靛蓝强调色", mode: "light",
+        background: "#edf3fa", panel: "#f9fbff", surface: "#dfe9f5", text: "#16263a", muted: "#4e6078",
+        border: "#bdcee1", accent: "#2c5294", accentText: "#ffffff",
+        canvasTheme: { canvas: { line: "rgba(57, 89, 128, .12)", dot: "rgba(57, 89, 128, .30)" } },
+    },
+    {
+        id: "builtin:theme-teal", name: "松石夜", description: "墨绿画布与松石绿强调色", mode: "dark",
+        background: "#101c1c", panel: "#162626", surface: "#223737", text: "#e6f3f0", muted: "#a1b9b5",
+        border: "#36514f", accent: "#7ad7c3", accentText: "#102624",
+        canvasTheme: { canvas: { line: "rgba(134, 198, 186, .12)", dot: "rgba(134, 198, 186, .28)" } },
+    },
+];
+
 export function appearanceVariables(p: PluginAppearance): Record<string, string> {
     const variables: Record<string, string> = {
         background: p.background, foreground: p.text, card: p.panel, "card-foreground": p.text,
