@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Download, FileUp, LoaderCircle, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { ArchivePublishError, importProjectArchive } from "@workbench/lib/canvas/work-archive";
 import { CanvasDeleteProjectsDialog } from "@workbench/components/canvas/canvas-delete-projects-dialog";
+import { CanvasDialog } from "@workbench/components/canvas/canvas-dialog";
 import { CanvasProjectCard } from "@workbench/components/canvas/canvas-project-card";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useCanvasUiStore } from "@workbench/stores/canvas/use-canvas-ui-store";
@@ -24,6 +26,7 @@ export default function CanvasPage() {
     const inputRef = useRef<HTMLInputElement>(null);
     const autoOpenRef = useRef<ScopeBinding | null>(null);
     const [failedAutoScope, setFailedAutoScope] = useState<ScopeBinding | null>(null);
+    const [newTitle, setNewTitle] = useState<string | null>(null);
     const hydrated = useCanvasStore((state) => state.hydrated);
     const projects = useCanvasStore((state) => state.projects);
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
@@ -32,12 +35,13 @@ export default function CanvasPage() {
     const mode = searchParams.get("mode");
     const agentMode = mode === "new" || mode === "recent" || mode === "choose";
     const agentQuery = agentMode ? `?${searchParams.toString()}` : "";
-    const createAndEnter = useCallback(async () => {
-        if (!scope || scope.signal.aborted) return;
-        const query = agentQuery;
-        const id = await createProject(`无限画布 ${useCanvasStore.getState().projects.length + 1}`);
-        if (id && !scope.signal.aborted) navigate(`/canvas/${id}${query}`);
-    }, [agentQuery, createProject, navigate, scope]);
+    const showNewCanvas = () => setNewTitle(`无限画布 ${projects.length + 1}`);
+    const createAndEnter = async () => {
+        const title = newTitle?.trim();
+        if (!title || !scope || scope.signal.aborted) return;
+        const id = await createProject(title);
+        if (id && !scope.signal.aborted) navigate(`/canvas/${id}${agentQuery}`);
+    };
     const importCanvas = async (file?: File) => {
         if (!file || !scope || scope.signal.aborted) return;
         try {
@@ -93,8 +97,8 @@ export default function CanvasPage() {
                         <Button variant="outline" disabled={!hydrated} onClick={() => inputRef.current?.click()}>
                             <FileUp className="size-4" />导入画布
                         </Button>
-                        <Button disabled={!hydrated || creating} aria-busy={creating} onClick={createAndEnter}>
-                            {creating ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}新建画布
+                        <Button disabled={!hydrated || creating} onClick={showNewCanvas}>
+                            <Plus className="size-4" />新建画布
                         </Button>
                     </div>
                 </header>
@@ -111,14 +115,31 @@ export default function CanvasPage() {
                     <section className="flex min-h-[360px] flex-col items-center justify-center border-y border-stone-200 text-center dark:border-stone-800">
                         <h2 className="text-xl font-medium">还没有画布</h2>
                         <p className="mt-3 text-sm text-stone-500">新建一个画布后，就可以独立保存节点、连线和画布外观。</p>
-                        <Button disabled={creating} aria-busy={creating} className="mt-6" onClick={createAndEnter}>
-                            {creating ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}新建画布
+                        <Button disabled={creating} className="mt-6" onClick={showNewCanvas}>
+                            <Plus className="size-4" />新建画布
                         </Button>
                     </section>
                 )}
             </div>
 
             <input ref={inputRef} type="file" accept="application/zip,.zip" className="hidden" onChange={(event) => void importCanvas(event.target.files?.[0])} />
+            <CanvasDialog title="新建画布" open={newTitle !== null} onClose={() => { if (!creating) setNewTitle(null); }} width={400}>
+                <form className="mt-4 space-y-4" onSubmit={(event) => {
+                    event.preventDefault();
+                    void createAndEnter();
+                }}>
+                    <label className="block space-y-2">
+                        <span className="text-sm font-medium">画布名称</span>
+                        <Input value={newTitle ?? ""} disabled={creating} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setNewTitle(event.target.value)} />
+                    </label>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" disabled={creating} onClick={() => setNewTitle(null)}>取消</Button>
+                        <Button type="submit" disabled={creating || !newTitle?.trim()} aria-busy={creating}>
+                            {creating && <LoaderCircle className="size-4 animate-spin" />}创建画布
+                        </Button>
+                    </div>
+                </form>
+            </CanvasDialog>
             <CanvasDeleteProjectsDialog />
         </main>
     );
